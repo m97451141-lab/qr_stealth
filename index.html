@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>QR Stealth Hybrid + History</title>
+    
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
+    <script src="https://unpkg.com/html5-qrcode"></script>
+    <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+
+    <style>
+        :root { --p: #f43f5e; --bg: #0f172a; --card: #1e293b; --accent: #fbbf24; }
+        .theme-red { --p: #f43f5e; --accent: #fbbf24; }
+        .theme-purple { --p: #8b5cf6; --accent: #22d3ee; }
+        .theme-green { --p: #10b981; --accent: #fcd34d; }
+        .theme-blue { --p: #3b82f6; --accent: #f472b6; }
+        .theme-orange { --p: #f97316; --accent: #ffffff; }
+
+        body { font-family: system-ui, sans-serif; background: var(--bg); color: white; margin: 0; padding: 15px; transition: 0.5s; }
+        .container { max-width: 400px; margin: auto; }
+        .card { background: var(--card); padding: 20px; border-radius: 20px; box-shadow: 0 10px 25px rgba(0,0,0,0.4); margin-bottom: 20px; border: 1px solid #334155; }
+        
+        .tabs { display: flex; gap: 8px; margin-bottom: 20px; }
+        .tab { flex: 1; padding: 12px; text-align: center; background: #334155; border-radius: 12px; cursor: pointer; font-weight: bold; font-size: 0.8rem; }
+        .tab.active { background: var(--p); color: white; }
+
+        .toggle-container { display: flex; background: #0f172a; border-radius: 10px; padding: 4px; margin: 10px 0; border: 1px solid #334155; }
+        .toggle-btn { flex: 1; padding: 8px; border-radius: 8px; font-size: 0.75rem; text-align: center; cursor: pointer; }
+        .toggle-btn.active { background: var(--card); color: var(--accent); font-weight: bold; }
+
+        input, textarea, select, button { width: 100%; padding: 14px; margin: 8px 0; border-radius: 12px; border: none; box-sizing: border-box; font-size: 16px; display: block; }
+        input, textarea, select { background: #0f172a; color: white; border: 1px solid #334155; }
+        
+        button { background: var(--p); color: white; font-weight: bold; cursor: pointer; text-transform: uppercase; }
+        button.secondary { background: #475569; font-size: 0.8rem; margin-top: 5px; }
+        button:disabled { background: #475569; opacity: 0.7; }
+
+        #qr-container { background: white; padding: 10px; border-radius: 10px; display: inline-block; margin-top: 15px; }
+        canvas { max-width: 100%; height: auto !important; display: block; }
+        
+        .history-item { background: #0f172a; padding: 12px; border-radius: 12px; margin-bottom: 10px; border-left: 4px solid var(--p); position: relative; }
+        .history-date { font-size: 0.7rem; color: #94a3b8; }
+        .history-meta { font-size: 0.8rem; margin: 4px 0; color: var(--accent); }
+        .del-btn { position: absolute; right: 10px; top: 10px; color: #f43f5e; font-size: 1.2rem; cursor: pointer; }
+
+        .hidden { display: none; }
+        .loader { color: var(--accent); font-weight: bold; text-align: center; padding: 10px; display: none; }
+        .destruct-alert { background: #450a0a; border: 1px solid #f43f5e; color: #fca5a5; padding: 12px; border-radius: 10px; font-size: 0.8rem; margin-top: 10px; display: none; }
+    </style>
+</head>
+<body id="app-body">
+
+<div class="container">
+    <header style="text-align:center; margin-bottom:15px;">
+        <h1 style="margin:0; color:var(--p);">QR STEALTH</h1>
+        <p style="font-size:0.75rem; color:#94a3b8;">Hybrid Vault with History</p>
+    </header>
+
+    <div class="tabs">
+        <div class="tab active" id="t-create" onclick="switchTab('create')">LOCK</div>
+        <div class="tab" id="t-scan" onclick="switchTab('scan')">UNLOCK</div>
+        <div class="tab" id="t-history" onclick="switchTab('history')">HISTORY</div>
+    </div>
+
+    <div id="section-create">
+        <div class="card">
+            <input type="password" id="encryptPass" placeholder="Vault Password">
+            <select id="timerSelect">
+                <option value="1">Expire in 1 Minute</option>
+                <option value="60" selected>Expire in 1 Hour</option>
+                <option value="1440">Expire in 24 Hours</option>
+            </select>
+            <div class="toggle-container">
+                <div class="toggle-btn active" id="mode-file" onclick="setMode('file')">Local Photo</div>
+                <div class="toggle-btn" id="mode-link" onclick="setMode('link')">Cloud Link</div>
+            </div>
+            <textarea id="textData" rows="2" placeholder="Secret Message..."></textarea>
+            <div id="input-file"><input type="file" id="imageInput" accept="image/*"></div>
+            <div id="input-link" class="hidden"><input type="url" id="cloudUrl" placeholder="https://drive.google.com/..."></div>
+            <button id="genBtn" onclick="runVault()">Generate & Save</button>
+            <div id="loadMsg" class="loader">⚙️ ENCRYPTING...</div>
+        </div>
+        <div id="qr-result" class="card hidden" style="text-align: center;">
+            <div id="qr-container"><canvas id="qr-canvas"></canvas></div>
+            <button class="download-btn" onclick="downloadStealthQR()">
+   SAVE TO GALLERY
+</button>
+            <button style="background:#10b981; margin-top:15px;" onclick="shareQR()">SHARE QR</button>
+            <button class="secondary" onclick="location.reload()">CREATE NEW</button>
+        </div>
+    </div>
+
+    <div id="section-scan" class="hidden">
+        <div class="card"><div id="reader"></div></div>
+        <div id="unlock-area" class="card hidden">
+            <input type="password" id="decryptPass" placeholder="Enter Password">
+            <button onclick="attemptDecrypt()" style="background:var(--accent); color:black;">DECRYPT</button>
+            <div id="result-box" class="card hidden" style="margin-top:15px; background:#0f172a; padding:15px; border-radius:12px;">
+                <p id="result-text" style="word-break:break-all;"></p>
+                <div id="result-preview" style="margin-top:10px;"></div>
+                <div id="result-link"></div>
+                <div id="destruct-alert" class="destruct-alert">⚠️ AUTO-DESTRUCT: Delete the cloud file now.</div>
+            </div>
+        </div>
+    </div>
+
+    <div id="section-history" class="hidden">
+        <div id="history-list"></div>
+        <button class="secondary" onclick="clearAllHistory()" style="background:#ef4444;">CLEAR ALL HISTORY</button>
+    </div>
+</div>
+
+<script>
+    // Theme Engine
+    const themes = ['theme-red', 'theme-purple', 'theme-green', 'theme-blue', 'theme-orange'];
+    document.body.className = themes[Math.floor(Math.random() * themes.length)];
+
+    let currentMode = 'file';
+    let html5QrCode;
+    let scannedText = "";
+
+    function setMode(mode) {
+        currentMode = mode;
+        document.getElementById('mode-file').classList.toggle('active', mode === 'file');
+        document.getElementById('mode-link').classList.toggle('active', mode === 'link');
+        document.getElementById('input-file').classList.toggle('hidden', mode !== 'file');
+        document.getElementById('input-link').classList.toggle('hidden', mode !== 'link');
+    }
+
+    function switchTab(tab) {
+        ['create', 'scan', 'history'].forEach(t => {
+            document.getElementById(`section-${t}`).classList.toggle('hidden', t !== tab);
+            document.getElementById(`t-${t}`).classList.toggle('active', t === tab);
+        });
+        if (tab === 'scan') startScanner(); else if(html5QrCode) html5QrCode.stop().catch(()=>{});
+        if (tab === 'history') renderHistory();
+    }
+
+    async function runVault() {
+        const btn = document.getElementById('genBtn');
+        const pass = document.getElementById('encryptPass').value;
+        if(!pass) return alert("Set a Password!");
+
+        btn.disabled = true;
+        document.getElementById('loadMsg').style.display = "block";
+        await new Promise(r => setTimeout(r, 100));
+
+        try {
+            let dataPayload = "";
+            let textMsg = document.getElementById('textData').value || "Vault Data";
+
+            if (currentMode === 'file') {
+                const file = document.getElementById('imageInput').files[0];
+                dataPayload = "IMG:" + (file ? await compress(file, 24) : "");
+            } else {
+                dataPayload = "URL:" + document.getElementById('cloudUrl').value;
+            }
+
+            const exp = Date.now() + (parseInt(document.getElementById('timerSelect').value) * 60000);
+            const vault = JSON.stringify({ m: textMsg, d: dataPayload, e: exp });
+            const encrypted = CryptoJS.AES.encrypt(vault, pass).toString();
+
+            generateQRCanvas(encrypted);
+            saveToHistory(encrypted, textMsg, exp);
+
+            document.getElementById('qr-result').classList.remove('hidden');
+        } catch(e) { alert("Error: " + e.message); }
+        finally { btn.disabled = false; document.getElementById('loadMsg').style.display = "none"; }
+    }
+
+    function generateQRCanvas(text) {
+        const qr = qrcode(0, 'M');
+        qr.addData(text);
+        qr.make();
+        const canvas = document.getElementById('qr-canvas');
+        const cellSize = 5;
+        const margin = cellSize * 2;
+        canvas.width = canvas.height = qr.getModuleCount() * cellSize + margin * 2;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = 'white'; ctx.fillRect(0,0,canvas.width,canvas.height);
+        ctx.fillStyle = 'black';
+        for (let r = 0; r < qr.getModuleCount(); r++) {
+            for (let c = 0; c < qr.getModuleCount(); c++) {
+                if (qr.isDark(r, c)) ctx.fillRect(c * cellSize + margin, r * cellSize + margin, cellSize, cellSize);
+            }
+        }
+
+        // Add this inside your generate function
+const qrImg = document.getElementById('qr-canvas').toDataURL("image/png");
+console.log("On mobile, users can also long-press the QR to save.");
+    }
+
+    function saveToHistory(data, note, exp) {
+        const history = JSON.parse(localStorage.getItem('qr_stealth_history') || '[]');
+        history.unshift({ data, note, exp, date: new Date().toLocaleString() });
+        localStorage.setItem('qr_stealth_history', JSON.stringify(history.slice(0, 10))); // Keep last 10
+    }
+
+    function renderHistory() {
+        const list = document.getElementById('history-list');
+        const history = JSON.parse(localStorage.getItem('qr_stealth_history') || '[]');
+        list.innerHTML = history.length ? '' : '<p style="text-align:center; color:#94a3b8;">No history yet.</p>';
+        
+        history.forEach((item, index) => {
+            const div = document.createElement('div');
+            div.className = 'history-item';
+            div.innerHTML = `
+                <div class="del-btn" onclick="deleteHistory(${index})">×</div>
+                <div class="history-date">${item.date}</div>
+                <div class="history-meta">Vault: ${item.note.substring(0,20)}...</div>
+                <button onclick="viewHistoryItem(${index})" style="padding:8px; margin-top:5px; font-size:0.7rem;">RESTORE QR</button>
+            `;
+            list.appendChild(div);
+        });
+    }
+
+    function viewHistoryItem(index) {
+        const history = JSON.parse(localStorage.getItem('qr_stealth_history'));
+        const item = history[index];
+        generateQRCanvas(item.data);
+        switchTab('create');
+        document.getElementById('qr-result').classList.remove('hidden');
+    }
+
+    function deleteHistory(index) {
+        const history = JSON.parse(localStorage.getItem('qr_stealth_history'));
+        history.splice(index, 1);
+        localStorage.setItem('qr_stealth_history', JSON.stringify(history));
+        renderHistory();
+    }
+
+    function clearAllHistory() { if(confirm("Delete all history?")) { localStorage.removeItem('qr_stealth_history'); renderHistory(); } }
+
+    function compress(file, size) {
+        return new Promise(res => {
+            const r = new FileReader(); r.readAsDataURL(file);
+            r.onload = (e) => {
+                const i = new Image(); i.src = e.target.result;
+                i.onload = () => {
+                    const c = document.createElement('canvas');
+                    c.width = size; c.height = i.height * (size/i.width);
+                    c.getContext('2d').drawImage(i, 0, 0, size, c.height);
+                    res(c.toDataURL('image/jpeg', 0.1));
+                };
+            };
+        });
+    }
+
+    function startScanner() {
+        if(!html5QrCode) html5QrCode = new Html5Qrcode("reader");
+        html5QrCode.start({ facingMode: "environment" }, { fps: 10, qrbox: 250 }, (t) => {
+            scannedText = t;
+            document.getElementById('unlock-area').classList.remove('hidden');
+            html5QrCode.stop();
+        }).catch(()=>{});
+    }
+
+    function attemptDecrypt() {
+        const pass = document.getElementById('decryptPass').value;
+        try {
+            const bytes = CryptoJS.AES.decrypt(scannedText, pass);
+            const data = JSON.parse(bytes.toString(CryptoJS.enc.Utf8));
+            if(Date.now() > data.e) return alert("Expired!");
+
+            const box = document.getElementById('result-box');
+            box.classList.remove('hidden');
+            document.getElementById('result-text').innerText = data.m;
+            const prv = document.getElementById('result-preview');
+            const lnk = document.getElementById('result-link');
+            const alertBox = document.getElementById('destruct-alert');
+            prv.innerHTML = ''; lnk.innerHTML = ''; alertBox.style.display = 'none';
+
+            if(data.d.startsWith('IMG:')) {
+                const imgStr = data.d.replace('IMG:', '');
+                if(imgStr) { const img = new Image(); img.src = imgStr; img.style.width="100%"; img.style.borderRadius="8px"; prv.appendChild(img); }
+            } else if(data.d.startsWith('URL:')) {
+                const urlStr = data.d.replace('URL:', '');
+                lnk.innerHTML = `<button onclick="window.open('${urlStr}'); document.getElementById('destruct-alert').style.display='block';" style="background:var(--accent); color:black;">OPEN CLOUD FILE</button>`;
+            }
+        } catch(e) { alert("Wrong Password."); }
+    }
+
+    async function shareQR() {
+        const canvas = document.getElementById('qr-canvas');
+        const blob = await (await fetch(canvas.toDataURL())).blob();
+        const file = new File([blob], 'vault.png', { type: 'image/png' });
+        if (navigator.share) navigator.share({ files: [file], title: 'Vault' });
+    }
+
+
+
+
+
+
+    function downloadStealthQR() {
+    // 1. Find the canvas element
+    const canvas = document.getElementById('qr-canvas');
+    if (!canvas) {
+        alert("Generate a QR code first!");
+        return;
+    }
+
+    // 2. Convert Canvas to Data URL (PNG format)
+    const imagePath = canvas.toDataURL("image/png");
+
+    // 3. Create a temporary "virtual" link
+    const downloadLink = document.createElement("a");
+    
+    // 4. Set the filename with a unique timestamp
+    const timestamp = new Date().getTime();
+    downloadLink.download = `StealthQR_${timestamp}.png`;
+    
+    // 5. Connect the image path to the link
+    downloadLink.href = imagePath;
+
+    // 6. Programmatically click the link to trigger download
+    document.body.appendChild(downloadLink);
+    downloadLink.click();
+    
+    // 7. Cleanup: remove the link from DOM
+    document.body.removeChild(downloadLink);
+}
+</script>
+</body>
+</html>
